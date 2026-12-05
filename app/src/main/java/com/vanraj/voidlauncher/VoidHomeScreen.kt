@@ -1,4 +1,5 @@
 package com.vanraj.voidlauncher
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -194,6 +195,31 @@ fun VoidHomeScreen(
         val safeIconW = ((maxWidth - 28.dp - 8.dp * (cols - 1)) / cols.toFloat()).coerceIn(38.dp, 72.dp)
         val iconSize = config.iconSizeDp.dp.coerceAtMost(safeIconW)
         val dockIconSize = config.iconSizeDp.coerceIn(44f, 60f).dp
+        var folders by remember { mutableStateOf(VoidFolderStorage.load(context)) }
+        var openFolderId by remember { mutableStateOf<String?>(null) }
+        val appsByPkg = remember(apps) { apps.associateBy { it.pkg } }
+        val saveFolders: (List<VoidFolder>) -> Unit = { list ->
+            folders = list
+            VoidFolderStorage.save(context, list)
+        }
+        val createNewFolder: () -> Unit = {
+            val f = VoidFolder(
+                id = "f_${System.currentTimeMillis()}",
+                name = "Folder ${folders.size + 1}",
+                pkgs = emptyList()
+            )
+            saveFolders(folders + f)
+            openFolderId = f.id
+        }
+        LaunchedEffect(showDrawer) {
+            if (showDrawer) openFolderId = null
+        }
+        LaunchedEffect(homeResetTick) {
+            if (homeResetTick > 0) openFolderId = null
+        }
+        BackHandler(enabled = openFolderId != null) {
+            openFolderId = null
+        }
 
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -212,6 +238,9 @@ fun VoidHomeScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VoidGlassCard(cornerRadius = 16.dp, onClick = createNewFolder) {
+                            Text("+ Folder", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                        }
                         VoidGlassCard(cornerRadius = 16.dp, onClick = onOpenSettings) {
                             Text("Settings", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp))
                         }
@@ -237,41 +266,64 @@ fun VoidHomeScreen(
                 ) {
                     if (pageIdx == 0) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "void_top_widget") {
-                            VoidTopWidgetCard(
+                            VoidLiveWidgetDeck(
                                 timeText = timeText,
                                 dateText = dateText,
                                 batteryPct = batteryPct,
                                 onOpenLock = onOpenLockScreen,
-                                onOpenSettings = onOpenSettings
+                                onOpenSettings = onOpenSettings,
+                                onCreateFolder = createNewFolder
                             )
                         }
-                    }
-                    items(pageApps, key = { it.pkg }) { app ->
-                        VoidHomeAppTile(
-                            app = app,
-                            iconSize = iconSize,
-                            config = config,
-                            editMode = editMode,
-                            selected = swapPkg == app.pkg,
-                            onTap = {
-                                if (editMode) {
-                                    if (swapPkg == null) swapPkg = app.pkg
-                                    else if (swapPkg == app.pkg) swapPkg = null
-                                    else { swapApps(swapPkg!!, app.pkg); swapPkg = null }
-                                } else {
-                                    voidLaunchApp(context, app.pkg)
-                                }
-                            },
-                            onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                editMode = true
-                                swapPkg = app.pkg
-                            },
-                            onUninstall = {
-                                editMode = false; swapPkg = null
-                                voidUninstallApp(context, app.pkg)
+                        itemsIndexed(folders, key = { _, f -> "folder_${f.id}" }) { fIdx, folder ->
+                            VoidSpringHomeItem(editMode = editMode, index = fIdx) {
+                                VoidGlassFolderTile(
+                                    folder = folder,
+                                    appsByPkg = appsByPkg,
+                                    iconSize = iconSize,
+                                    config = config,
+                                    editMode = editMode,
+                                    onOpen = { openFolderId = folder.id },
+                                    onLongPress = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        editMode = true
+                                    },
+                                    onDelete = {
+                                        if (openFolderId == folder.id) openFolderId = null
+                                        saveFolders(folders.filterNot { it.id == folder.id })
+                                    }
+                                )
                             }
-                        )
+                        }
+                    }
+                    itemsIndexed(pageApps, key = { _, it -> it.pkg }) { idx, app ->
+                        VoidSpringHomeItem(editMode = editMode, index = idx + folders.size) {
+                            VoidHomeAppTile(
+                                app = app,
+                                iconSize = iconSize,
+                                config = config,
+                                editMode = editMode,
+                                selected = swapPkg == app.pkg,
+                                onTap = {
+                                    if (editMode) {
+                                        if (swapPkg == null) swapPkg = app.pkg
+                                        else if (swapPkg == app.pkg) swapPkg = null
+                                        else { swapApps(swapPkg!!, app.pkg); swapPkg = null }
+                                    } else {
+                                        voidLaunchApp(context, app.pkg)
+                                    }
+                                },
+                                onLongPress = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    editMode = true
+                                    swapPkg = app.pkg
+                                },
+                                onUninstall = {
+                                    editMode = false; swapPkg = null
+                                    voidUninstallApp(context, app.pkg)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -356,6 +408,20 @@ fun VoidHomeScreen(
                 }
             }
         }
+
+        VoidFolderOverlay(
+            folder = folders.firstOrNull { it.id == openFolderId },
+            allApps = apps,
+            config = config,
+            onUpdateFolder = { updated ->
+                saveFolders(folders.map { if (it.id == updated.id) updated else it })
+            },
+            onDeleteFolder = { del ->
+                if (openFolderId == del.id) openFolderId = null
+                saveFolders(folders.filterNot { it.id == del.id })
+            },
+            onDismiss = { openFolderId = null }
+        )
 
         BackHandler(enabled = showDrawer || editMode) {
             if (showDrawer) showDrawer = false

@@ -1,4 +1,4 @@
-name: Build iOS 26 Launcher APK
+name: Build Void Launcher APK
 
 on:
   push:
@@ -22,25 +22,38 @@ jobs:
           gradle-version: '8.7'
       - name: Build Release APK
         run: gradle assembleRelease --stacktrace
-      - name: Sign and Verify Release APK
+      - name: Align, Sign and Verify Release APK
+        env:
+          VOID_KEYSTORE_B64: ${{ secrets.VOID_KEYSTORE_B64 }}
+          VOID_STORE_PASS: ${{ secrets.VOID_STORE_PASS }}
+          VOID_KEY_ALIAS: ${{ secrets.VOID_KEY_ALIAS }}
+          VOID_KEY_PASS: ${{ secrets.VOID_KEY_PASS }}
         run: |
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          if [ -z "$VOID_KEYSTORE_B64" ]; then
+            echo "ERROR: VOID_KEYSTORE_B64 secret missing!"
+            exit 1
+          fi
+          echo "$VOID_KEYSTORE_B64" | base64 -d > void-release.p12
+          BT=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
           RAW_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found APK: $RAW_APK"
-          if [[ "$RAW_APK" == *"unsigned"* ]] || ! "$APKSIGNER" verify "$RAW_APK" >/dev/null 2>&1; then
-            "$APKSIGNER" sign \
-              --ks app/debug.keystore \
-              --ks-pass pass:android \
-              --ks-key-alias androiddebugkey \
-              --key-pass pass:android \
-              --out app/build/outputs/apk/release/iOS26Launcher-signed.apk \
-              "$RAW_APK"
-            rm -f "$RAW_APK"
-            RAW_APK="app/build/outputs/apk/release/iOS26Launcher-signed.apk"
-          fi
-          "$APKSIGNER" verify --print-certs "$RAW_APK"
+          "$BT/zipalign" -p -f 4 "$RAW_APK" aligned.apk
+          OUT_APK="app/build/outputs/apk/release/VoidLauncher-signed.apk"
+          "$BT/apksigner" sign \
+            --ks void-release.p12 \
+            --ks-type PKCS12 \
+            --ks-pass env:VOID_STORE_PASS \
+            --ks-key-alias "$VOID_KEY_ALIAS" \
+            --key-pass env:VOID_KEY_PASS \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            aligned.apk
+          rm -f "$RAW_APK" aligned.apk void-release.p12
+          "$BT/apksigner" verify --print-certs "$OUT_APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: iOS26-Launcher-APK
-          path: app/build/outputs/apk/release/*.apk
+          name: Void-Launcher-APK
+          path: app/build/outputs/apk/release/VoidLauncher-signed.apk

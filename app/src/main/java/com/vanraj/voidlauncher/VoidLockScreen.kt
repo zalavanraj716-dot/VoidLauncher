@@ -1,4 +1,7 @@
 package com.vanraj.voidlauncher
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
 
 import android.content.Context
 import android.content.Intent
@@ -76,6 +79,8 @@ fun VoidLockScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val fpContext = LocalContext.current
+    val fpBmp = remember { VoidAssets.loadFingerprint(fpContext) }
     var torchOn by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date())) }
     var dateText by remember { mutableStateOf(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())) }
@@ -166,15 +171,19 @@ fun VoidLockScreen(
             }
 
             // Center Void Big / Oppo Tall Clock
-            VoidLockClockView(
-                timeText = timeText,
-                dateText = dateText,
-                style = config.clockStyle,
-                modifier = Modifier.graphicsLayer {
-                    translationX = tilt.x * 14f
-                    translationY = tilt.y * 10f
-                }
-            )
+            if (config.wallpaperStyle != VoidWallpaperStyle.SPATIAL) {
+                VoidLockClockView(
+                    timeText = timeText,
+                    dateText = dateText,
+                    style = config.clockStyle,
+                    modifier = Modifier.graphicsLayer {
+                        translationX = tilt.x * 14f
+                        translationY = tilt.y * 10f
+                    }
+                )
+            } else {
+                Box(modifier = Modifier.size(1.dp))
+            }
 
             // Bottom Fingerprint Unlock + Torch & Camera
             Column(
@@ -247,6 +256,10 @@ private fun VoidLockClockView(
     style: VoidClockStyle,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val bigFont = remember { VoidAssets.loadClockFont(context, "bigFont.ttf") }
+    val clock1Font = remember { VoidAssets.loadClockFont(context, "Clock1.ttf") }
+    val clock2Font = remember { VoidAssets.loadClockFont(context, "Clock2.otf") }
     val parts = remember(timeText) { timeText.split(":") }
     val hh = parts.getOrNull(0).orEmpty()
     val mm = parts.getOrNull(1).orEmpty()
@@ -270,8 +283,8 @@ private fun VoidLockClockView(
         when (style) {
             VoidClockStyle.VOID_BIG -> {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(hh, color = Color.White, fontSize = 108.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 96.sp, letterSpacing = (-2).sp, style = shadow)
-                    Text(mm, color = Color(0xFFBAE6FD), fontSize = 108.sp, fontWeight = FontWeight.Light, lineHeight = 96.sp, letterSpacing = (-2).sp, style = shadow)
+                    Text(hh, color = Color.White, fontSize = 108.sp, fontFamily = bigFont, fontWeight = FontWeight.ExtraBold, lineHeight = 96.sp, letterSpacing = (-2).sp, style = shadow)
+                    Text(mm, color = Color(0xFFBAE6FD), fontSize = 108.sp, fontFamily = bigFont, fontWeight = FontWeight.Light, lineHeight = 96.sp, letterSpacing = (-2).sp, style = shadow)
                 }
             }
             VoidClockStyle.OPPO_TALL -> {
@@ -279,6 +292,7 @@ private fun VoidLockClockView(
                     text = timeText,
                     color = Color.White,
                     fontSize = 92.sp,
+                    fontFamily = clock2Font,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp,
                     style = shadow,
@@ -289,10 +303,10 @@ private fun VoidLockClockView(
                 )
             }
             VoidClockStyle.MINIMAL -> {
-                Text(timeText, color = Color.White.copy(0.95f), fontSize = 74.sp, fontWeight = FontWeight.Thin, letterSpacing = 3.sp, style = shadow)
+                Text(timeText, color = Color.White.copy(0.95f), fontSize = 74.sp, fontFamily = clock1Font, fontWeight = FontWeight.Thin, letterSpacing = 3.sp, style = shadow)
             }
             VoidClockStyle.CLASSIC -> {
-                Text(timeText, color = Color.White, fontSize = 86.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp, style = shadow)
+                Text(timeText, color = Color.White, fontSize = 86.sp, fontFamily = clock1Font, fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp, style = shadow)
             }
         }
     }
@@ -366,7 +380,16 @@ private fun VoidFingerprintPad(onUnlock: () -> Unit) {
                     .border(1.2.dp, Brush.linearGradient(listOf(Color.White.copy(0.55f), Color(0xFF38BDF8).copy(0.60f))), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Fingerprint, "Unlock", tint = Color.White, modifier = Modifier.size(38.dp))
+                if (fpBmp != null) {
+                    Image(
+                        bitmap = fpBmp,
+                        contentDescription = "Unlock",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(50.dp).clip(CircleShape)
+                    )
+                } else {
+                    Icon(Icons.Rounded.Fingerprint, "Unlock", tint = Color.White, modifier = Modifier.size(38.dp))
+                }
             }
         }
         Text(

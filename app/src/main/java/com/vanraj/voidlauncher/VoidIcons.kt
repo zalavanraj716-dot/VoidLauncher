@@ -1,4 +1,5 @@
 package com.vanraj.voidlauncher
+import androidx.compose.ui.platform.LocalContext
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -63,67 +64,92 @@ fun VoidIconView(
     cornerPct: Float = 0.27f,
     modifier: Modifier = Modifier
 ) {
-    val radius = (size.value * cornerPct.coerceIn(0.14f, 0.50f)).dp
+    val context = LocalContext.current
+    val radius = (size.value * cornerPct.coerceIn(0.08f, 0.50f)).dp
     val shape = RoundedCornerShape(radius)
-    val vividDarkFilter = remember {
-        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.18f) })
-    }
-    val softLightFilter = remember {
-        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.06f) })
-    }
 
     when (style) {
         VoidIconStyle.DARK -> {
-            Box(
-                modifier = modifier
-                    .size(size)
-                    .shadow(6.dp, shape, ambientColor = Color.Black.copy(0.60f), spotColor = Color.Black.copy(0.70f))
-                    .clip(shape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF202532), Color(0xFF11141C), Color(0xFF090B10))))
-                    .border(
-                        1.dp,
-                        Brush.linearGradient(listOf(Color.White.copy(0.28f), Color.White.copy(0.05f), Color.White.copy(0.14f))),
-                        shape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = app.icon,
-                    contentDescription = app.name,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = vividDarkFilter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding((size.value * 0.11f).dp)
-                        .clip(RoundedCornerShape((radius.value * 0.72f).dp))
-                )
+            val customIcon = remember(app.pkg, app.name) {
+                VoidAssets.loadVoidAppIcon(context, app.pkg, app.name, dark = true)
+            }
+            if (customIcon != null) {
+                Box(
+                    modifier = modifier
+                        .size(size)
+                        .clip(shape)
+                        .border(0.75.dp, Color.White.copy(0.20f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = customIcon,
+                        contentDescription = app.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                val darkMatrix = remember { ColorMatrix().apply { setToSaturation(0.85f) } }
+                Box(
+                    modifier = modifier
+                        .size(size)
+                        .clip(shape)
+                        .background(Brush.linearGradient(listOf(Color(0xFF202430), Color(0xFF10131C))))
+                        .border(0.85.dp, Color.White.copy(0.22f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = app.icon,
+                        contentDescription = app.name,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = ColorFilter.colorMatrix(darkMatrix),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding((size.value * 0.11f).dp)
+                            .clip(RoundedCornerShape((radius.value * 0.72f).dp))
+                    )
+                }
             }
         }
 
         VoidIconStyle.LIGHT -> {
-            Box(
-                modifier = modifier
-                    .size(size)
-                    .shadow(4.dp, shape, ambientColor = Color.Black.copy(0.24f), spotColor = Color.Black.copy(0.30f))
-                    .clip(shape)
-                    .background(Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFEEF2F8), Color(0xFFDFE6F0))))
-                    .border(
-                        1.dp,
-                        Brush.linearGradient(listOf(Color.White.copy(0.95f), Color.White.copy(0.35f))),
-                        shape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = app.icon,
-                    contentDescription = app.name,
-                    contentScale = ContentScale.Crop,
-                    colorFilter = softLightFilter,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding((size.value * 0.10f).dp)
-                        .clip(RoundedCornerShape((radius.value * 0.72f).dp))
-                )
+            val customIcon = remember(app.pkg, app.name) {
+                VoidAssets.loadVoidAppIcon(context, app.pkg, app.name, dark = false)
+            }
+            if (customIcon != null) {
+                Box(
+                    modifier = modifier
+                        .size(size)
+                        .clip(shape)
+                        .border(0.75.dp, Color.White.copy(0.55f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = customIcon,
+                        contentDescription = app.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            } else {
+                Box(
+                    modifier = modifier
+                        .size(size)
+                        .clip(shape)
+                        .background(Brush.linearGradient(listOf(Color(0xFFF4F6FA), Color(0xFFDDE3EE))))
+                        .border(0.85.dp, Color.White.copy(0.80f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = app.icon,
+                        contentDescription = app.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding((size.value * 0.11f).dp)
+                            .clip(RoundedCornerShape((radius.value * 0.72f).dp))
+                    )
+                }
             }
         }
 

@@ -1,4 +1,8 @@
 package com.vanraj.voidlauncher
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -137,20 +141,9 @@ fun VoidLauncherRoot(homeSignal: Int) {
                 )
             }
             VoidWallpaperStyle.SPATIAL -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    Color(0xFF1A1F38),
-                                    Color(0xFF0A0D18),
-                                    Color(0xFF04050A)
-                                ),
-                                center = Offset(540f + tilt.x * 160f, 700f + tilt.y * 160f),
-                                radius = 1600f
-                            )
-                        )
+                VoidSpatialWallpaper(
+                    tilt = tilt,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
             VoidWallpaperStyle.TRANSPARENT -> Unit
@@ -210,6 +203,66 @@ fun VoidLauncherRoot(homeSignal: Int) {
                     showLock = false
                     showSettings = true
                 }
+            )
+        }
+    }
+}
+
+
+@Composable
+fun VoidSpatialWallpaper(
+    tilt: Offset,
+    modifier: Modifier = Modifier,
+    middleContent: @Composable BoxScope.() -> Unit = {}
+) {
+    val context = LocalContext.current
+    val bg = remember { VoidAssets.loadBitmap(context, "void/spatial/boyFly/bg.png", maxDim = 1440) }
+    val fg = remember { VoidAssets.loadBitmap(context, "void/spatial/boyFly/boy.png", maxDim = 1440) }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        if (bg != null) {
+            Image(
+                bitmap = bg,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        translationX = tilt.x * 22f
+                        translationY = tilt.y * 22f
+                    }
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color(0xFF1A1F38), Color(0xFF0A0D18), Color(0xFF04050A)),
+                            center = Offset(540f + tilt.x * 160f, 700f + tilt.y * 160f),
+                            radius = 1600f
+                        )
+                    )
+            )
+        }
+
+        middleContent()
+
+        if (fg != null) {
+            Image(
+                bitmap = fg,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.12f
+                        scaleY = 1.12f
+                        translationX = tilt.x * 52f
+                        translationY = tilt.y * 52f
+                    }
             )
         }
     }

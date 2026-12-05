@@ -79,8 +79,6 @@ fun VoidLockScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-    val fpContext = LocalContext.current
-    val fpBmp = remember { VoidAssets.loadFingerprint(fpContext) }
     var torchOn by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf(SimpleDateFormat("hh:mm", Locale.getDefault()).format(Date())) }
     var dateText by remember { mutableStateOf(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())) }
@@ -123,10 +121,24 @@ fun VoidLockScreen(
     ) {
         when (config.wallpaperStyle) {
             VoidWallpaperStyle.PRISM -> VoidPrismBackground(tilt = tilt, speed = config.prismSpeed)
-            VoidWallpaperStyle.SPATIAL -> Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color(0xFF070A14), Color(0xFF12182B), Color(0xFF06080F)))
-                )
+            VoidWallpaperStyle.SPATIAL -> VoidSpatialWallpaper(
+                tilt = tilt,
+                modifier = Modifier.fillMaxSize(),
+                middleContent = {
+                    VoidLockClockView(
+                        timeText = timeText,
+                        dateText = dateText,
+                        style = config.clockStyle,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(top = 84.dp)
+                            .graphicsLayer {
+                                translationX = tilt.x * 14f
+                                translationY = tilt.y * 10f
+                            }
+                    )
+                }
             )
             VoidWallpaperStyle.TRANSPARENT -> Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
         }
@@ -314,6 +326,8 @@ private fun VoidLockClockView(
 
 @Composable
 private fun VoidFingerprintPad(onUnlock: () -> Unit) {
+    val fpContext = LocalContext.current
+    val fpBmp = remember { VoidAssets.loadFingerprint(fpContext) }
     val haptic = LocalHapticFeedback.current
     var pressed by remember { mutableStateOf(false) }
     var burst by remember { mutableStateOf(false) }

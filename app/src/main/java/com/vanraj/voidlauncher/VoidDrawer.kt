@@ -286,7 +286,7 @@ fun VoidAllAppsDrawer(
 
                     val density = LocalDensity.current
                     val bubbleY = (bubbleYpx - with(density) { 28.dp.toPx() }).roundToInt().coerceAtLeast(0)
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = activeLetter != null,
                         enter = fadeIn() + scaleIn(initialScale = 0.78f),
                         exit = fadeOut() + scaleOut(targetScale = 0.82f),

@@ -4,8 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Color
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -14,12 +15,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -32,11 +37,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawableResource(android.R.color.transparent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
-        window.statusBarColor = Color.TRANSPARENT
+        window.statusBarColor = AndroidColor.TRANSPARENT
         @Suppress("DEPRECATION")
-        window.navigationBarColor = Color.TRANSPARENT
+        window.navigationBarColor = AndroidColor.TRANSPARENT
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
@@ -63,7 +70,6 @@ fun VoidLauncherRoot(homeSignal: Int) {
     var apps by remember { mutableStateOf<List<VoidAppItem>>(emptyList()) }
     var refreshTick by remember { mutableIntStateOf(0) }
 
-    var showDrawer by remember { mutableStateOf(false) }
     var showQuickCenter by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLock by remember { mutableStateOf(false) }
@@ -75,7 +81,6 @@ fun VoidLauncherRoot(homeSignal: Int) {
 
     LaunchedEffect(homeSignal) {
         if (homeSignal > 0 && !showLock) {
-            showDrawer = false
             showQuickCenter = false
             showSettings = false
         }
@@ -114,49 +119,52 @@ fun VoidLauncherRoot(homeSignal: Int) {
             showLock -> Unit
             showSettings -> showSettings = false
             showQuickCenter -> showQuickCenter = false
-            showDrawer -> showDrawer = false
         }
     }
 
-    val tilt = rememberVoidTilt(enabled = config.tiltEnabled)
+    val tilt by rememberVoidTilt(
+        enabled = config.spatialTilt > 0.01f,
+        strength = config.spatialTilt
+    )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        VoidPrismBackground(
-            config = config,
-            tilt = tilt
-        )
+        when (config.wallpaperStyle) {
+            VoidWallpaperStyle.PRISM -> {
+                VoidPrismBackground(
+                    tilt = tilt,
+                    speed = config.prismSpeed,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            VoidWallpaperStyle.SPATIAL -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF1A1F38),
+                                    Color(0xFF0A0D18),
+                                    Color(0xFF04050A)
+                                ),
+                                center = Offset(540f + tilt.x * 160f, 700f + tilt.y * 160f),
+                                radius = 1600f
+                            )
+                        )
+                )
+            }
+            VoidWallpaperStyle.TRANSPARENT -> Unit
+        }
 
         VoidHomeScreen(
             apps = apps,
             config = config,
-            onConfigChange = updateConfig,
-            onLaunchApp = { app -> voidLaunchApp(context, app) },
-            onAppInfo = { app -> voidOpenAppInfo(context, app) },
-            onUninstallApp = { app -> voidUninstallApp(context, app) },
-            onOpenDrawer = { showDrawer = true },
+            onUpdateConfig = updateConfig,
             onOpenQuickCenter = { showQuickCenter = true },
+            onOpenLockScreen = { showLock = true },
             onOpenSettings = { showSettings = true },
-            onLockScreen = { showLock = true }
+            homeResetTick = homeSignal
         )
-
-        AnimatedVisibility(
-            visible = showDrawer,
-            enter = slideInVertically { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut()
-        ) {
-            VoidAllAppsDrawer(
-                apps = apps,
-                config = config,
-                onConfigChange = updateConfig,
-                onLaunchApp = { app ->
-                    showDrawer = false
-                    voidLaunchApp(context, app)
-                },
-                onAppInfo = { app -> voidOpenAppInfo(context, app) },
-                onUninstallApp = { app -> voidUninstallApp(context, app) },
-                onClose = { showDrawer = false }
-            )
-        }
 
         AnimatedVisibility(
             visible = showQuickCenter,
@@ -165,15 +173,15 @@ fun VoidLauncherRoot(homeSignal: Int) {
         ) {
             VoidQuickCenter(
                 config = config,
+                onDismiss = { showQuickCenter = false },
                 onOpenSettings = {
                     showQuickCenter = false
                     showSettings = true
                 },
-                onLockScreen = {
+                onOpenLockScreen = {
                     showQuickCenter = false
                     showLock = true
-                },
-                onClose = { showQuickCenter = false }
+                }
             )
         }
 
@@ -184,12 +192,8 @@ fun VoidLauncherRoot(homeSignal: Int) {
         ) {
             VoidSettingsScreen(
                 config = config,
-                onConfigChange = updateConfig,
-                onPreviewLock = {
-                    showSettings = false
-                    showLock = true
-                },
-                onClose = { showSettings = false }
+                onUpdateConfig = updateConfig,
+                onDismiss = { showSettings = false }
             )
         }
 
@@ -200,7 +204,12 @@ fun VoidLauncherRoot(homeSignal: Int) {
         ) {
             VoidLockScreen(
                 config = config,
-                onUnlock = { showLock = false }
+                tilt = tilt,
+                onUnlock = { showLock = false },
+                onOpenSettings = {
+                    showLock = false
+                    showSettings = true
+                }
             )
         }
     }

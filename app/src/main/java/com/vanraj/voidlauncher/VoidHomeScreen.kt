@@ -191,7 +191,7 @@ fun VoidHomeScreen(
                 }
             }
     ) {
-        val safeIconW = ((maxWidth - 28.dp - (cols - 1) * 8.dp) / cols.toFloat()).coerceIn(38.dp, 72.dp)
+        val safeIconW = ((maxWidth - 28.dp - 8.dp * (cols - 1)) / cols.toFloat()).coerceIn(38.dp, 72.dp)
         val iconSize = config.iconSizeDp.dp.coerceAtMost(safeIconW)
         val dockIconSize = config.iconSizeDp.coerceIn(44f, 60f).dp
 

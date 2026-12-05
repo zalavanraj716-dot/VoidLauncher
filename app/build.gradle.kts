@@ -30,7 +30,7 @@ android {
         checkReleaseBuilds = false
         abortOnError = false
     }
-    namespace = "com.vanraj.ios26"
+    namespace = "com.vanraj.voidlauncher"
     compileSdk = 34
 
     defaultConfig {
@@ -38,7 +38,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-        applicationId = "com.vanraj.ios26"
+        applicationId = "com.vanraj.voidlauncher"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

@@ -1,9 +1,5 @@
-package com.vanraj.ios26
+package com.vanraj.voidlauncher
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
@@ -61,12 +58,11 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VoidAllAppsDrawer(
-    apps: List<HomeAppItem>,
-    voidState: VoidDesignState = LocalVoidDesign.current,
-    columns: Int = 4,
-    iconSize: Dp = 56.dp,
+    apps: List<VoidAppItem>,
+    config: VoidConfig,
     onDismiss: () -> Unit,
-    onLaunchApp: (HomeAppItem) -> Unit
+    onLaunch: (VoidAppItem) -> Unit,
+    onPinToDock: (VoidAppItem) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -74,27 +70,23 @@ fun VoidAllAppsDrawer(
     val gridState = rememberLazyGridState()
 
     var query by remember { mutableStateOf("") }
-    var menuApp by remember { mutableStateOf<HomeAppItem?>(null) }
+    var menuApp by remember { mutableStateOf<VoidAppItem?>(null) }
     var activeLetter by remember { mutableStateOf<Char?>(null) }
     var bubbleYpx by remember { mutableFloatStateOf(0f) }
 
-    val sortedApps = remember(apps) {
-        apps.sortedBy { it.name.trim().lowercase() }
-    }
-    val predictions = remember(apps) {
-        apps.take(columns.coerceIn(4, 5))
-    }
-    val filteredApps = remember(sortedApps, query) {
-        if (query.isBlank()) sortedApps
-        else sortedApps.filter {
-            it.name.contains(query, ignoreCase = true) || it.pkg.contains(query, ignoreCase = true)
-        }
+    val cols = config.gridCols.coerceIn(3, 6)
+    val iconSize = config.iconSizeDp.coerceIn(44f, 64f).dp
+    val sorted = remember(apps) { apps.sortedBy { it.name.trim().lowercase() } }
+    val suggestions = remember(apps, cols) { apps.take(cols.coerceIn(4, 5)) }
+    val filtered = remember(sorted, query) {
+        if (query.isBlank()) sorted
+        else sorted.filter { it.name.contains(query, ignoreCase = true) || it.pkg.contains(query, ignoreCase = true) }
     }
 
-    val letterIndexMap = remember(filteredApps, query) {
-        val headerOffset = if (query.isBlank() && predictions.isNotEmpty()) 2 else 0
+    val letterMap = remember(filtered, query, suggestions) {
+        val headerOffset = if (query.isBlank() && suggestions.isNotEmpty()) 2 else 0
         val map = linkedMapOf<Char, Int>()
-        filteredApps.forEachIndexed { idx, app ->
+        filtered.forEachIndexed { idx, app ->
             val first = app.name.trim().firstOrNull()?.uppercaseChar() ?: '#'
             val key = if (first in 'A'..'Z') first else '#'
             if (key !in map) map[key] = idx + headerOffset
@@ -103,54 +95,46 @@ fun VoidAllAppsDrawer(
     }
     val alphabet = remember { listOf('#') + ('A'..'Z').toList() }
 
-    val sheetBg = if (voidState.drawerDarkSheet) {
-        Brush.verticalGradient(listOf(Color(0xEE0B0D14), Color(0xF5111420), Color(0xFA090B10)))
+    val bgBrush = if (config.darkDrawer) {
+        Brush.verticalGradient(listOf(Color(0xEE0B0E16), Color(0xF5111522), Color(0xFA080A10)))
     } else {
-        Brush.verticalGradient(listOf(Color(0xEBEEF2F8), Color(0xF2E5EAF2)))
+        Brush.verticalGradient(listOf(Color(0xECEEF2F8), Color(0xF4E3E9F2)))
     }
-    val primaryText = if (voidState.drawerDarkSheet) Color.White else Color(0xFF141822)
-    val subText = if (voidState.drawerDarkSheet) Color.White.copy(alpha = 0.64f) else Color(0xFF4A5466)
-    val pillBg = if (voidState.drawerDarkSheet) Color.White.copy(alpha = 0.09f) else Color.Black.copy(alpha = 0.07f)
-    val pillBorder = if (voidState.drawerDarkSheet) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)
+    val primaryText = if (config.darkDrawer) Color.White else Color(0xFF141822)
+    val subText = if (config.darkDrawer) Color.White.copy(0.64f) else Color(0xFF4A5568)
+    val pillBg = if (config.darkDrawer) Color.White.copy(0.09f) else Color.Black.copy(0.07f)
+    val pillBorder = if (config.darkDrawer) Color.White.copy(0.18f) else Color.Black.copy(0.12f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(sheetBg)
+            .background(bgBrush)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top swipe handle + Close pill
             Box(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .width(42.dp)
-                        .height(4.5.dp)
-                        .clip(CircleShape)
-                        .background(primaryText.copy(alpha = 0.32f))
+                        .width(42.dp).height(4.5.dp).clip(CircleShape)
+                        .background(primaryText.copy(0.32f))
                         .clickable { onDismiss() }
                 )
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(0.8.dp, pillBorder, CircleShape)
+                        .clip(CircleShape).background(pillBg).border(0.8.dp, pillBorder, CircleShape)
                         .clickable { onDismiss() }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 11.dp, vertical = 4.dp)
                 ) {
                     Text("Close", color = primaryText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
-            // Void Search Bar
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -158,55 +142,38 @@ fun VoidAllAppsDrawer(
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = subText, modifier = Modifier.size(20.dp)) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Clear",
-                            tint = subText,
-                            modifier = Modifier.size(19.dp).clickable { query = "" }
-                        )
+                        Icon(Icons.Rounded.Close, "Clear", tint = subText, modifier = Modifier.size(19.dp).clickable { query = "" })
                     }
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        filteredApps.firstOrNull()?.let { app ->
-                            onLaunchApp(app)
-                        }
-                    }
-                ),
+                keyboardActions = KeyboardActions(onSearch = { filtered.firstOrNull()?.let(onLaunch) }),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = primaryText,
-                    unfocusedTextColor = primaryText,
-                    focusedContainerColor = pillBg,
-                    unfocusedContainerColor = pillBg,
-                    focusedBorderColor = Color(0xFF38BDF8),
-                    unfocusedBorderColor = pillBorder
+                    focusedTextColor = primaryText, unfocusedTextColor = primaryText,
+                    focusedContainerColor = pillBg, unfocusedContainerColor = pillBg,
+                    focusedBorderColor = Color(0xFF38BDF8), unfocusedBorderColor = pillBorder
                 ),
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Main Grid + A-Z Fast Scroller
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                val endPad = if (voidState.drawerFastScroller && query.isBlank()) 24.dp else 0.dp
-
-                if (filteredApps.isEmpty()) {
+                val endPad = if (config.fastScroller && query.isBlank()) 24.dp else 0.dp
+                if (filtered.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("No apps found for \"$query\"", color = subText, fontSize = 14.sp)
                     }
                 } else {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Fixed(columns.coerceIn(3, 6)),
+                        columns = GridCells.Fixed(cols),
                         contentPadding = PaddingValues(start = 2.dp, end = endPad, top = 4.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        // Predictions Row (Void / Launcher3 Style)
-                        if (query.isBlank() && predictions.isNotEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "void_predictions_card") {
+                        if (query.isBlank() && suggestions.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "void_suggestions") {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -216,70 +183,51 @@ fun VoidAllAppsDrawer(
                                         .padding(horizontal = 10.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = "Suggestions",
-                                        color = subText,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(start = 4.dp)
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        predictions.forEach { predApp ->
-                                            VoidDrawerAppTile(
-                                                app = predApp,
-                                                iconSize = (iconSize.value * 0.92f).dp,
+                                    Text("Suggestions", color = subText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        suggestions.forEach { app ->
+                                            VoidDrawerTile(
+                                                app = app,
+                                                iconSize = (iconSize.value * 0.90f).dp,
                                                 textColor = primaryText,
-                                                theme = voidState.iconTheme,
-                                                cornerPercent = voidState.iconCornerPercent,
+                                                config = config,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { onLaunchApp(predApp) },
-                                                onLongClick = {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    menuApp = predApp
-                                                }
+                                                onClick = { onLaunch(app) },
+                                                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuApp = app }
                                             )
                                         }
                                     }
                                 }
                             }
-
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "void_all_apps_divider") {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "void_divider") {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("All Apps (${filteredApps.size})", color = subText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("All Apps (${filtered.size})", color = subText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     Box(Modifier.weight(1f).height(0.8.dp).background(pillBorder))
                                 }
                             }
                         }
 
-                        items(filteredApps, key = { it.pkg }) { app ->
-                            VoidDrawerAppTile(
+                        items(filtered, key = { it.pkg }) { app ->
+                            VoidDrawerTile(
                                 app = app,
                                 iconSize = iconSize,
                                 textColor = primaryText,
-                                theme = voidState.iconTheme,
-                                cornerPercent = voidState.iconCornerPercent,
-                                onClick = { onLaunchApp(app) },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    menuApp = app
-                                }
+                                config = config,
+                                onClick = { onLaunch(app) },
+                                onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menuApp = app }
                             )
                         }
                     }
                 }
-                // Right-Edge Interactive A-Z Fast Scroller Rail
-                if (voidState.drawerFastScroller && query.isBlank() && filteredApps.isNotEmpty()) {
+                if (config.fastScroller && query.isBlank() && filtered.isNotEmpty()) {
                     var railHeightPx by remember { mutableFloatStateOf(1f) }
-                    val curMap by rememberUpdatedState(letterIndexMap)
+                    val curMap by rememberUpdatedState(letterMap)
 
-                    fun selectAtY(yPx: Float) {
+                    fun jumpAtY(yPx: Float) {
                         val frac = (yPx / railHeightPx.coerceAtLeast(1f)).coerceIn(0f, 0.999f)
                         val idx = (frac * alphabet.size).toInt().coerceIn(0, alphabet.lastIndex)
                         val chosen = alphabet[idx]
@@ -287,12 +235,10 @@ fun VoidAllAppsDrawer(
                         if (activeLetter != chosen) {
                             activeLetter = chosen
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            val targetIdx = curMap[chosen]
+                            val target = curMap[chosen]
                                 ?: alphabet.drop(idx).firstNotNullOfOrNull { curMap[it] }
                                 ?: curMap.values.lastOrNull()
-                            if (targetIdx != null) {
-                                scope.launch { gridState.scrollToItem(targetIdx) }
-                            }
+                            if (target != null) scope.launch { gridState.scrollToItem(target) }
                         }
                     }
 
@@ -302,21 +248,18 @@ fun VoidAllAppsDrawer(
                             .width(22.dp)
                             .fillMaxHeight(0.92f)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(pillBg.copy(alpha = 0.55f))
+                            .background(pillBg.copy(0.55f))
                             .onSizeChanged { railHeightPx = it.height.toFloat().coerceAtLeast(1f) }
                             .pointerInput(alphabet) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
-                                    selectAtY(down.position.y)
+                                    jumpAtY(down.position.y)
                                     while (true) {
                                         val ev = awaitPointerEvent()
                                         val ch = ev.changes.firstOrNull { it.id == down.id }
-                                        if (ch == null || !ch.pressed) {
-                                            activeLetter = null
-                                            break
-                                        }
+                                        if (ch == null || !ch.pressed) { activeLetter = null; break }
                                         ch.consume()
-                                        selectAtY(ch.position.y)
+                                        jumpAtY(ch.position.y)
                                     }
                                 }
                             }
@@ -325,105 +268,88 @@ fun VoidAllAppsDrawer(
                         verticalArrangement = Arrangement.SpaceEvenly
                     ) {
                         alphabet.forEach { ch ->
-                            val isHit = activeLetter == ch
-                            val hasApps = ch in letterIndexMap
+                            val hit = activeLetter == ch
+                            val has = ch in letterMap
                             Text(
                                 text = ch.toString(),
                                 color = when {
-                                    isHit -> Color(0xFF38BDF8)
-                                    hasApps -> primaryText.copy(alpha = 0.85f)
-                                    else -> subText.copy(alpha = 0.34f)
+                                    hit -> Color(0xFF38BDF8)
+                                    has -> primaryText.copy(0.86f)
+                                    else -> subText.copy(0.34f)
                                 },
-                                fontSize = if (isHit) 11.sp else 8.5.sp,
-                                fontWeight = if (isHit) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                fontSize = if (hit) 11.sp else 8.5.sp,
+                                fontWeight = if (hit) FontWeight.ExtraBold else FontWeight.SemiBold,
                                 lineHeight = 9.sp
                             )
                         }
                     }
 
-                    // Floating Void Fast-Scroller Letter Bubble
                     val density = LocalDensity.current
-                    val bubbleOffsetY = (bubbleYpx - with(density) { 28.dp.toPx() }).roundToInt().coerceAtLeast(0)
-                    androidx.compose.animation.AnimatedVisibility(
+                    val bubbleY = (bubbleYpx - with(density) { 28.dp.toPx() }).roundToInt().coerceAtLeast(0)
+                    AnimatedVisibility(
                         visible = activeLetter != null,
                         enter = fadeIn() + scaleIn(initialScale = 0.78f),
                         exit = fadeOut() + scaleOut(targetScale = 0.82f),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(end = 36.dp)
-                            .offset { IntOffset(0, bubbleOffsetY) }
+                            .offset { IntOffset(0, bubbleY) }
                     ) {
+                        val bShape = RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp, bottomStart = 27.dp, bottomEnd = 6.dp)
                         Box(
                             modifier = Modifier
                                 .size(54.dp)
-                                .clip(RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp, bottomStart = 27.dp, bottomEnd = 6.dp))
+                                .clip(bShape)
                                 .background(Brush.linearGradient(listOf(Color(0xFF0EA5E9), Color(0xFF6366F1))))
-                                .border(1.2.dp, Color.White.copy(alpha = 0.65f), RoundedCornerShape(topStart = 27.dp, topEnd = 27.dp, bottomStart = 27.dp, bottomEnd = 6.dp)),
+                                .border(1.2.dp, Color.White.copy(0.65f), bShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = activeLetter?.toString().orEmpty(),
-                                color = Color.White,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Text(activeLetter?.toString().orEmpty(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
 
-        // Quick Long-Press App Action Sheet (App Info / Uninstall)
         menuApp?.let { target ->
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable { menuApp = null },
+                modifier = Modifier.fillMaxSize().background(Color.Black.copy(0.46f)).clickable { menuApp = null },
                 contentAlignment = Alignment.Center
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth(0.76f)
+                        .fillMaxWidth(0.78f)
                         .clip(RoundedCornerShape(26.dp))
-                        .background(Color(0xF2151824))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(26.dp))
+                        .background(Color(0xF5151926))
+                        .border(1.dp, Color.White.copy(0.22f), RoundedCornerShape(26.dp))
                         .clickable(enabled = false) {}
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    VoidThemedAppIcon(app = target, size = 54.dp, theme = voidState.iconTheme, cornerPercent = voidState.iconCornerPercent)
+                    VoidIconView(target, 54.dp, config.iconStyle, config.iconCornerPct)
                     Text(target.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.12f))
-                            .clickable {
-                                menuApp = null
-                                voidOpenAppInfo(context, target.pkg)
-                            }
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(0.12f))
+                            .clickable { menuApp = null; onPinToDock(target) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, null, tint = Color(0xFF34D399), modifier = Modifier.size(19.dp))
+                        Text("Pin to Dock", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White.copy(0.12f))
+                            .clickable { menuApp = null; voidOpenAppInfo(context, target.pkg) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(Icons.Rounded.Info, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(19.dp))
                         Text("App Info", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                     if (target.canUninstall) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0x33FF453A))
-                                .clickable {
-                                    menuApp = null
-                                    voidUninstallApp(context, target.pkg)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0x33FF453A))
+                                .clickable { menuApp = null; voidUninstallApp(context, target.pkg) }.padding(horizontal = 14.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, null, tint = Color(0xFFFF453A), modifier = Modifier.size(19.dp))
                             Text("Uninstall", color = Color(0xFFFF6961), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -437,12 +363,11 @@ fun VoidAllAppsDrawer(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun VoidDrawerAppTile(
-    app: HomeAppItem,
+private fun VoidDrawerTile(
+    app: VoidAppItem,
     iconSize: Dp,
     textColor: Color,
-    theme: VoidIconTheme,
-    cornerPercent: Float,
+    config: VoidConfig,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -455,7 +380,7 @@ private fun VoidDrawerAppTile(
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 3.dp, horizontal = 2.dp)
     ) {
-        VoidThemedAppIcon(app = app, size = iconSize, theme = theme, cornerPercent = cornerPercent)
+        VoidIconView(app, iconSize, config.iconStyle, config.iconCornerPct)
         Text(
             text = app.name,
             color = textColor,
@@ -467,22 +392,4 @@ private fun VoidDrawerAppTile(
             modifier = Modifier.fillMaxWidth()
         )
     }
-}
-
-private fun voidOpenAppInfo(context: Context, pkg: String) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
-
-private fun voidUninstallApp(context: Context, pkg: String) {
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }.onFailure { voidOpenAppInfo(context, pkg) }
 }

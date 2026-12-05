@@ -86,9 +86,10 @@ object VoidFolderStorage {
     }
 
     fun save(context: Context, folders: List<VoidFolder>) {
-        val encoded = folders.joinToString("\n") { f ->
-            val safeName = f.name.replace("|", " ").replace("\n", " ").trim().ifBlank { "Folder" }
-            "${f.id}|$safeName\vert{}${f.pkgs.distinct().joinToString(",")}"
+        val nl = 10.toChar().toString()
+        val encoded = folders.joinToString(nl) { f ->
+            val safeName = f.name.replace("|", " ").replace(nl, " ").trim().ifBlank { "Folder" }
+            "${f.id}|$safeNameert{}${f.pkgs.distinct().joinToString(",")}"
         }
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, encoded).apply()
     }

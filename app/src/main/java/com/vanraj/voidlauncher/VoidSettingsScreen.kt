@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 fun VoidSettingsScreen(
     config: VoidConfig,
     onUpdateConfig: (VoidConfig) -> Unit,
+    onOpenVault: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -92,6 +93,22 @@ fun VoidSettingsScreen(
             }
 
             // Icons Section
+            VoidSettingsCard("Privacy & Void Vault") {
+                VoidGlassCard(cornerRadius = 18.dp, onClick = onOpenVault, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Hidden Apps & App Lock", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text("4-અંકના PIN વડે એપ્સ છુપાવો અને લોક કરો", color = Color.White.copy(0.68f), fontSize = 11.sp)
+                        }
+                        Text("Open", color = Color(0xFF38BDF8), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             VoidSettingsCard("Icons & Appearance") {
                 VoidChipRow(
                     items = VoidIconStyle.values().map { it to it.label },

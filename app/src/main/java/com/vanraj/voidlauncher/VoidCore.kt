@@ -155,7 +155,19 @@ fun loadVoidApps(context: Context): List<VoidAppItem> {
     }.getOrDefault(emptyList())
 }
 
+var voidAppLaunchInterceptor: ((Context, String) -> Boolean)? = null
+
+fun voidLaunchAppDirect(context: Context, pkg: String) {
+    runCatching {
+        context.packageManager.getLaunchIntentForPackage(pkg)?.let {
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(it)
+        }
+    }
+}
+
 fun voidLaunchApp(context: Context, pkg: String) {
+    if (voidAppLaunchInterceptor?.invoke(context, pkg) == true) return
     runCatching {
         context.packageManager.getLaunchIntentForPackage(pkg)?.let {
             it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -219,28 +231,89 @@ fun rememberVoidTilt(enabled: Boolean, strength: Float): State<Offset> {
 }
 
 private const val VOID_PRISM_SHADER = """
-uniform float2 uRes;
-uniform float uTime;
-uniform float2 uTilt;
+uniform float2 uResolution;
+uniform float uHue;
+uniform float uScale;
+uniform float uRotation;
+uniform float uBend;
+uniform float uThickness;
+uniform float uGlass;
+uniform float uLight;
+uniform float uDepth;
+uniform float uGrain;
+uniform float uDark;
+
+float2x2 rotate2d(float a) { return float2x2(cos(a), -sin(a), sin(a), cos(a)); }
+
+float3 palette(float t) {
+    return 0.52 + 0.46 * cos(6.2831853 * (t + uHue + float3(0.0, 0.16, 0.34)));
+}
+
+float3 backdrop(float2 p) {
+    float wash = smoothstep(-1.2, 1.1, p.y + p.x * 0.45);
+    float3 a = mix(float3(0.91, 0.94, 0.97), palette(0.12), 0.24);
+    float3 b = mix(float3(0.72, 0.81, 0.90), palette(0.30), 0.40);
+    float3 c = mix(a, b, wash);
+    c += 0.11 * exp(-2.0 * dot(p - float2(-0.4, 0.55), p - float2(-0.4, 0.55)));
+    return mix(c, c * 0.10 + palette(0.05) * 0.055, uDark);
+}
+
+float3 ribbon(float3 under, float2 p, float2 center, float2 axes, float angle, float tint, float width) {
+    float2x2 rot = rotate2d(angle);
+    float2 q = rot * (p - center);
+    q.x += uBend * 0.15 * sin(q.y * 2.7 + tint * 6.0);
+    float2 e = q / axes;
+    float theta = atan(e.y, e.x);
+    float len = max(length(e), 0.001);
+    float wave = 0.055 * uBend * sin(theta * 3.0 + tint * 9.0);
+    float d = (len - 1.0 - wave) * min(axes.x, axes.y);
+    float thick = width * uThickness * (1.0 + 0.20 * sin(theta + tint * 4.0));
+    float aa = 2.0 / max(uResolution.y, 1.0) / max(uScale, 0.1);
+    float coverage = 1.0 - smoothstep(thick - aa, thick + aa, abs(d));
+    float shadow = exp(-max(abs(d) - thick, 0.0) * 17.0 / (0.5 + uDepth));
+    under *= 1.0 - shadow * 0.20 * uDepth * (1.0 - coverage);
+    if (coverage < 0.001) return under;
+
+    float crossSection = clamp(d / max(thick, 0.0001), -0.999, 0.999);
+    float z = sqrt(max(1.0 - crossSection * crossSection, 0.001));
+    float2 radial = normalize(e / axes);
+    float2 worldNormal = float2(
+        rot[0][0] * radial.x + rot[0][1] * radial.y,
+        rot[1][0] * radial.x + rot[1][1] * radial.y
+    );
+    float3 n = normalize(float3(worldNormal * crossSection, z / max(uDepth, 0.1)));
+    float3 light = normalize(float3(cos(uLight), sin(uLight), 1.3));
+    float diffuse = max(dot(n, light), 0.0);
+    float fresnel = pow(1.0 - n.z, 2.3);
+    float3 hue = palette(tint + sin(theta) * 0.055 + cos(theta) * 0.025);
+    float3 ceramic = hue * (0.40 + 0.62 * diffuse);
+    ceramic += float3(0.75, 0.87, 1.0) * pow(max(dot(reflect(-light, n), float3(0.0, 0.0, 1.0)), 0.0), 30.0) * 0.8;
+
+    float2 refracted = p - n.xy * (0.15 + 0.24 * uDepth);
+    float3 glass = mix(backdrop(refracted), under, 0.35);
+    glass = mix(glass, hue, 0.20 + fresnel * 0.40);
+    float softbox = pow(max(dot(n, normalize(float3(cos(uLight), sin(uLight), 0.65))), 0.0), 18.0);
+    float strip = pow(max(1.0 - abs(dot(n, normalize(float3(0.85, 0.25, 0.45)))), 0.0), 34.0);
+    glass += (softbox * 0.60 + strip * 0.23) * mix(float3(1.0), palette(tint + 0.25), 0.25);
+    glass += fresnel * 0.25 * palette(tint + crossSection * 0.13);
+    float rim = pow(abs(crossSection), 18.0);
+    glass += rim * (0.10 + 0.24 * diffuse);
+    float3 material = mix(ceramic, glass, uGlass);
+    material += pow(z, 10.0) * 0.055;
+    return mix(under, material, coverage);
+}
 
 half4 main(float2 fragCoord) {
-    float2 uv = fragCoord / max(uRes, float2(1.0));
-    float2 p = (uv - 0.5) * float2(uRes.x / max(uRes.y, 1.0), 1.0) + uTilt * 0.15;
-    float w1 = sin(p.x * 3.3 + uTime * 0.85 + cos(p.y * 2.5 - uTime * 0.55));
-    float w2 = cos(p.y * 4.0 - uTime * 0.65 + sin(p.x * 2.8 + uTime * 0.45));
-    float b = sin((p.x * 2.1 - p.y * 2.7) + w1 * 0.8 + w2 * 0.6);
-
-    float3 base = float3(0.032, 0.038, 0.065);
-    float3 cyan = float3(0.10, 0.68, 0.96);
-    float3 violet = float3(0.55, 0.24, 0.92);
-    float3 rose = float3(0.92, 0.38, 0.62);
-
-    float spec = pow(clamp(1.0 - abs(b), 0.0, 1.0), 4.8);
-    float3 col = mix(base, violet * 0.55, smoothstep(-0.55, 0.9, b) * 0.78);
-    col = mix(col, cyan * 0.60, smoothstep(-0.3, 0.95, w1 * w2) * 0.65);
-    col += rose * spec * 0.40 + float3(0.92, 0.96, 1.0) * pow(spec, 3.0) * 0.25;
-    col *= mix(0.58, 1.08, smoothstep(1.25, 0.18, length(p)));
-    return half4(half3(clamp(col, 0.0, 1.0)), half(1.0));
+    float2 p = (fragCoord - uResolution * 0.5) / max(uResolution.y, 1.0) * 2.0;
+    float3 color = backdrop(p);
+    float2 q = rotate2d(uRotation) * p / max(uScale, 0.1);
+    color = ribbon(color, q, float2(0.27, 0.38), float2(0.66, 0.91), -0.62, 0.04, 0.14);
+    color = ribbon(color, q, float2(-0.27, -0.49), float2(0.59, 0.87), -0.64, 0.22, 0.18);
+    color = ribbon(color, q, float2(0.50, -1.08), float2(0.58, 0.76), 0.55, 0.40, 0.10);
+    float noise = fract(sin(dot(fragCoord, float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    color += noise * uGrain * 0.018;
+    color *= 1.0 - 0.09 * smoothstep(0.3, 1.6, length(p));
+    return half4(clamp(color, 0.0, 1.0), 1.0);
 }
 """
 
@@ -251,7 +324,7 @@ fun VoidPrismBackground(tilt: Offset, speed: Float, modifier: Modifier = Modifie
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            tween((14000f / speed.coerceIn(0.2f, 2f)).toInt().coerceIn(5000, 30000), easing = LinearEasing),
+            tween((18000f / speed.coerceIn(0.2f, 2f)).toInt().coerceIn(6000, 36000), easing = LinearEasing),
             RepeatMode.Restart
         ),
         label = "prismPhase"
@@ -261,16 +334,26 @@ fun VoidPrismBackground(tilt: Offset, speed: Float, modifier: Modifier = Modifie
     }
     Canvas(modifier = modifier.fillMaxSize()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
-            shader.setFloatUniform("uRes", size.width, size.height)
-            shader.setFloatUniform("uTime", phase)
-            shader.setFloatUniform("uTilt", tilt.x, tilt.y)
+            shader.setFloatUniform("uResolution", size.width.coerceAtLeast(1f), size.height.coerceAtLeast(1f))
+            shader.setFloatUniform("uHue", (phase / (2.0 * PI).toFloat()) * 0.35f)
+            shader.setFloatUniform("uScale", 1.04f)
+            shader.setFloatUniform("uRotation", tilt.x * 0.28f + kotlin.math.sin(phase) * 0.10f)
+            shader.setFloatUniform("uBend", 0.88f + tilt.y * 0.30f)
+            shader.setFloatUniform("uThickness", 1.02f)
+            shader.setFloatUniform("uGlass", 0.80f)
+            shader.setFloatUniform("uLight", phase + tilt.x * 0.8f)
+            shader.setFloatUniform("uDepth", 0.95f)
+            shader.setFloatUniform("uGrain", 0.55f)
+            shader.setFloatUniform("uDark", 0.88f)
             drawRect(brush = ShaderBrush(shader))
         } else {
-            val dx = (sin(phase) * 0.2f + tilt.x * 0.18f) * size.width
-            val dy = (cos(phase) * 0.2f + tilt.y * 0.18f) * size.height
-            drawRect(Brush.linearGradient(listOf(Color(0xFF060912), Color(0xFF17102E), Color(0xFF0A1B2B))))
-            drawCircle(Brush.radialGradient(listOf(Color(0x6638BDF8), Color.Transparent), Offset(size.width * 0.35f + dx, size.height * 0.3f + dy), size.maxDimension * 0.65f))
-            drawCircle(Brush.radialGradient(listOf(Color(0x558B5CF6), Color.Transparent), Offset(size.width * 0.72f - dx, size.height * 0.7f - dy), size.maxDimension * 0.60f))
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF070A16), Color(0xFF131B36), Color(0xFF0A1F33)),
+                    start = Offset(0f, 0f),
+                    end = Offset(size.width, size.height)
+                )
+            )
         }
     }
 }

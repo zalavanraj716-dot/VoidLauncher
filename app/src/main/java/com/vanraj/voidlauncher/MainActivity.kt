@@ -77,6 +77,30 @@ fun VoidLauncherRoot(homeSignal: Int) {
     var showQuickCenter by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLock by remember { mutableStateOf(false) }
+    var hiddenPkgs by remember { mutableStateOf(VoidVaultStorage.loadHidden(context)) }
+    var lockedPkgs by remember { mutableStateOf(VoidVaultStorage.loadLocked(context)) }
+    var showVault by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var pinMode by remember { mutableStateOf(VoidPinMode.OPEN_VAULT) }
+    var pendingLockedPkg by remember { mutableStateOf<String?>(null) }
+    var pinSubtitle by remember { mutableStateOf("") }
+
+    val visibleApps = remember(apps, hiddenPkgs) { apps.filter { it.pkg !in hiddenPkgs } }
+
+    DisposableEffect(lockedPkgs, apps) {
+        voidAppLaunchInterceptor = { ctx, pkg ->
+            if (pkg in lockedPkgs && VoidVaultStorage.hasPin(ctx)) {
+                pendingLockedPkg = pkg
+                pinSubtitle = apps.firstOrNull { it.pkg == pkg }?.name ?: ""
+                pinMode = VoidPinMode.UNLOCK_APP
+                showPinDialog = true
+                true
+            } else {
+                false
+            }
+        }
+        onDispose { voidAppLaunchInterceptor = null }
+    }
 
     val updateConfig: (VoidConfig) -> Unit = { updated ->
         config = updated
@@ -121,6 +145,8 @@ fun VoidLauncherRoot(homeSignal: Int) {
     BackHandler(enabled = true) {
         when {
             showLock -> Unit
+            showPinDialog -> { showPinDialog = false; pendingLockedPkg = null }
+            showVault -> showVault = false
             showSettings -> showSettings = false
             showQuickCenter -> showQuickCenter = false
         }
@@ -150,7 +176,7 @@ fun VoidLauncherRoot(homeSignal: Int) {
         }
 
         VoidHomeScreen(
-            apps = apps,
+            apps = visibleApps,
             config = config,
             onUpdateConfig = updateConfig,
             onOpenQuickCenter = { showQuickCenter = true },
@@ -186,9 +212,68 @@ fun VoidLauncherRoot(homeSignal: Int) {
             VoidSettingsScreen(
                 config = config,
                 onUpdateConfig = updateConfig,
+                onOpenVault = {
+                    showSettings = false
+                    pinSubtitle = ""
+                    pinMode = if (VoidVaultStorage.hasPin(context)) VoidPinMode.OPEN_VAULT else VoidPinMode.SET_PIN
+                    showPinDialog = true
+                },
                 onDismiss = { showSettings = false }
             )
         }
+
+
+        AnimatedVisibility(
+            visible = showVault,
+            enter = fadeIn() + slideInVertically { it / 8 },
+            exit = fadeOut() + slideOutVertically { it / 8 }
+        ) {
+            VoidVaultManagerScreen(
+                apps = apps,
+                config = config,
+                hiddenPkgs = hiddenPkgs,
+                lockedPkgs = lockedPkgs,
+                onHiddenChange = { updated ->
+                    hiddenPkgs = updated
+                    VoidVaultStorage.saveHidden(context, updated)
+                },
+                onLockedChange = { updated ->
+                    lockedPkgs = updated
+                    VoidVaultStorage.saveLocked(context, updated)
+                },
+                onRequestChangePin = {
+                    pinSubtitle = ""
+                    pinMode = VoidPinMode.SET_PIN
+                    showPinDialog = true
+                },
+                onLaunchApp = { app ->
+                    showVault = false
+                    voidLaunchAppDirect(context, app.pkg)
+                },
+                onDismiss = { showVault = false }
+            )
+        }
+
+        VoidPinDialog(
+            visible = showPinDialog,
+            mode = pinMode,
+            subtitle = pinSubtitle,
+            onSuccess = {
+                showPinDialog = false
+                when (pinMode) {
+                    VoidPinMode.SET_PIN, VoidPinMode.OPEN_VAULT -> showVault = true
+                    VoidPinMode.UNLOCK_APP -> {
+                        val target = pendingLockedPkg
+                        pendingLockedPkg = null
+                        if (target != null) voidLaunchAppDirect(context, target)
+                    }
+                }
+            },
+            onDismiss = {
+                showPinDialog = false
+                pendingLockedPkg = null
+            }
+        )
 
         AnimatedVisibility(
             visible = showLock,
